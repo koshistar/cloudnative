@@ -1,0 +1,49 @@
+# 通用 Node 服务镜像。
+# 设计说明：K8s 场景下四个后端服务共用同一个镜像 lab/node:latest，
+# 各 Deployment 通过 command 覆盖启动不同入口。
+# 理由：① 四个服务共享 lockfile 与 workspace 依赖，构建一次即可全部产出，避免 4 次重复 install；
+#       ② 单镜像保证四个服务运行在同一份不可变制品上，版本天然一致。
+# compose 场景仍可用 --build-arg SERVICE=gateway 只编单个服务，加快本地迭代。
+# 用法：docker build -f deploy/docker/Dockerfile.node --build-arg SERVICE=all -t lab/node:latest .
+ARG NODE_VERSION=22.14.0-alpine
+FROM node:${NODE_VERSION} AS base
+RUN corepack enable && corepack prepare pnpm@10.30.1 --activate
+WORKDIR /app
+ENV CI=true
+
+FROM base AS deps
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml .npmrc ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/common/package.json packages/common/
+COPY services/gateway/package.json services/gateway/
+COPY services/device-service/package.json services/device-service/
+COPY services/alert-service/package.json services/alert-service/
+COPY services/analytics-service/package.json services/analytics-service/
+COPY apps/simulator/package.json apps/simulator/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile
+
+FROM deps AS build
+COPY . .
+# SERVICE=all 时编译全部后端；否则只编指定服务
+ARG SERVICE=all
+RUN pnpm build:libs \
+ && if [ "$SERVICE" = "all" ]; then \
+      for s in gateway device-service alert-service analytics-service; do \
+        pnpm --filter @lab/$s build && test -f services/$s/dist/main.js || exit 1; \
+      done; \
+    elif [ "$SERVICE" = "simulator" ]; then \
+      pnpm --filter @lab/simulator build && test -f apps/simulator/dist/main.js; \
+    else \
+      pnpm --filter @lab/$SERVICE build && test -f services/$SERVICE/dist/main.js; \
+    fi
+
+FROM base AS runner
+ENV NODE_ENV=production
+RUN addgroup -S app && adduser -S app -G app
+COPY --from=build /app /app
+ARG SERVICE=gateway
+ENV SERVICE_NAME=${SERVICE}
+USER app
+# 默认入口，K8s Deployment 会用 command 覆盖
+CMD ["sh", "-c", "if [ \"$SERVICE_NAME\" = simulator ]; then exec node apps/simulator/dist/main.js; else exec node services/${SERVICE_NAME}/dist/main.js; fi"]

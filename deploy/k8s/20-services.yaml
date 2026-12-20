@@ -1,0 +1,259 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: device-service
+  namespace: lab
+  labels: { app: device-service }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: device-service }
+  template:
+    metadata:
+      labels: { app: device-service }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3001"
+        prometheus.io/path: "/api/v1/metrics"
+    spec:
+      # 镜像内 app 用户为 uid=100/gid=101；必须写数字，容器运行时无法从用户名判断非 root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: device-service
+          # 四个后端服务共用同一镜像 lab/node:latest，用 command 指定各自入口
+          image: lab/node:latest
+          imagePullPolicy: IfNotPresent
+          command: ["node", "services/device-service/dist/main.js"]
+          ports: [{ containerPort: 3001, name: http }]
+          envFrom:
+            - configMapRef: { name: lab-config }
+          env:
+            - { name: MONGO_URI, valueFrom: { secretKeyRef: { name: lab-secret, key: MONGO_URI } } }
+            - { name: RABBITMQ_URL, valueFrom: { secretKeyRef: { name: lab-secret, key: RABBITMQ_URL } } }
+            - { name: SERVICE_NAME, value: device-service }
+            - { name: DEVICE_PORT, value: "3001" }
+            - { name: DEVICE_KEY_PEPPER, valueFrom: { secretKeyRef: { name: lab-secret, key: DEVICE_KEY_PEPPER } } }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /api/v1/readyz, port: http }
+            initialDelaySeconds: 8
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          startupProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            failureThreshold: 30
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: device-service
+  namespace: lab
+  labels: { app: device-service }
+spec:
+  selector: { app: device-service }
+  ports: [{ name: http, port: 3001, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: device-service
+  namespace: lab
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: device-service }
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-service
+  namespace: lab
+  labels: { app: alert-service }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: alert-service }
+  template:
+    metadata:
+      labels: { app: alert-service }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3002"
+        prometheus.io/path: "/api/v1/metrics"
+    spec:
+      # 镜像内 app 用户为 uid=100/gid=101；必须写数字，容器运行时无法从用户名判断非 root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: alert-service
+          # 四个后端服务共用同一镜像 lab/node:latest，用 command 指定各自入口
+          image: lab/node:latest
+          imagePullPolicy: IfNotPresent
+          command: ["node", "services/alert-service/dist/main.js"]
+          ports: [{ containerPort: 3002, name: http }]
+          envFrom:
+            - configMapRef: { name: lab-config }
+          env:
+            - { name: MONGO_URI, valueFrom: { secretKeyRef: { name: lab-secret, key: MONGO_URI } } }
+            - { name: RABBITMQ_URL, valueFrom: { secretKeyRef: { name: lab-secret, key: RABBITMQ_URL } } }
+            - { name: SERVICE_NAME, value: alert-service }
+            - { name: ALERT_PORT, value: "3002" }
+            - { name: DEVICE_SERVICE_URL, value: "http://device-service:3001" }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /api/v1/readyz, port: http }
+            initialDelaySeconds: 8
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          startupProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            failureThreshold: 30
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-service
+  namespace: lab
+  labels: { app: alert-service }
+spec:
+  selector: { app: alert-service }
+  ports: [{ name: http, port: 3002, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: alert-service
+  namespace: lab
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: alert-service }
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analytics-service
+  namespace: lab
+  labels: { app: analytics-service }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: analytics-service }
+  template:
+    metadata:
+      labels: { app: analytics-service }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3003"
+        prometheus.io/path: "/api/v1/metrics"
+    spec:
+      # 镜像内 app 用户为 uid=100/gid=101；必须写数字，容器运行时无法从用户名判断非 root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: analytics-service
+          # 四个后端服务共用同一镜像 lab/node:latest，用 command 指定各自入口
+          image: lab/node:latest
+          imagePullPolicy: IfNotPresent
+          command: ["node", "services/analytics-service/dist/main.js"]
+          ports: [{ containerPort: 3003, name: http }]
+          envFrom:
+            - configMapRef: { name: lab-config }
+          env:
+            - { name: MONGO_URI, valueFrom: { secretKeyRef: { name: lab-secret, key: MONGO_URI } } }
+            - { name: RABBITMQ_URL, valueFrom: { secretKeyRef: { name: lab-secret, key: RABBITMQ_URL } } }
+            - { name: SERVICE_NAME, value: analytics-service }
+            - { name: ANALYTICS_PORT, value: "3003" }
+            - { name: LLM_API_KEY, valueFrom: { secretKeyRef: { name: lab-secret, key: LLM_API_KEY, optional: true } } }
+            - { name: LLM_MODEL, value: "deepseek-chat" }
+            - { name: LLM_BASE_URL, value: "https://api.deepseek.com" }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /api/v1/readyz, port: http }
+            initialDelaySeconds: 8
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          startupProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            failureThreshold: 30
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: analytics-service
+  namespace: lab
+  labels: { app: analytics-service }
+spec:
+  selector: { app: analytics-service }
+  ports: [{ name: http, port: 3003, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: analytics-service
+  namespace: lab
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: analytics-service }
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }

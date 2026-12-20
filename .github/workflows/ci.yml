@@ -1,0 +1,146 @@
+# 持续集成：类型检查 → 构建 → 双镜像构建（不推送）
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "10.30.1"
+
+jobs:
+  build:
+    name: 类型检查与构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 检查公开文件与 Compose 配置
+        run: |
+          if git ls-files | grep -Ev '(^|/)\.env\.example$' | grep -Ei '(^|/)(private/|output/|\.tmp/|\.env($|\.)|[^/]+\.(env|key|pem|pfx|p12|docx?|pdf|zip)$)' > /dev/null; then
+            echo "检测到不应进入仓库的本地文件"
+            exit 1
+          fi
+          node scripts/setup-env.mjs
+          docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim config --quiet
+
+      - name: 构建共享库（shared + common）
+        run: pnpm build:libs
+
+      - name: 后端类型检查
+        run: |
+          for svc in gateway device-service alert-service analytics-service; do
+            echo "== typecheck $svc =="
+            pnpm --filter "@lab/$svc" typecheck
+          done
+
+      - name: 构建后端
+        run: |
+          for svc in gateway device-service alert-service analytics-service simulator; do
+            echo "== build $svc =="
+            pnpm --filter "@lab/$svc" build
+          done
+
+      - name: 前端类型检查与构建
+        run: pnpm --filter @lab/web build
+
+      - name: 产物自检（防止 tsc 静默跳过 emit）
+        run: |
+          set -e
+          for f in \
+            services/gateway/dist/main.js \
+            services/device-service/dist/main.js \
+            services/alert-service/dist/main.js \
+            services/analytics-service/dist/main.js \
+            apps/simulator/dist/main.js \
+            apps/web/dist/index.html; do
+            test -f "$f" || { echo "缺少产物: $f"; exit 1; }
+          done
+          echo "全部产物就位"
+
+  docker:
+    name: 镜像构建
+    runs-on: ubuntu-latest
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: gateway
+            dockerfile: deploy/docker/Dockerfile.node
+          - service: device-service
+            dockerfile: deploy/docker/Dockerfile.node
+          - service: alert-service
+            dockerfile: deploy/docker/Dockerfile.node
+          - service: analytics-service
+            dockerfile: deploy/docker/Dockerfile.node
+          - service: simulator
+            dockerfile: deploy/docker/Dockerfile.node
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 构建 ${{ matrix.service }} 镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          build-args: |
+            SERVICE=${{ matrix.service }}
+          push: false
+          tags: lab/${{ matrix.service }}:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  docker-web:
+    name: 前端镜像构建
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.web
+          push: false
+          tags: lab/web:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  manifests:
+    name: K8s 清单校验
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.0
+      - name: 渲染 Kubernetes 资源
+        run: |
+          set -e
+          kubectl kustomize deploy/k8s > /tmp/rendered.yaml
+          echo "---- 渲染后的资源清单 ----"
+          grep -E '^(kind|  name):' /tmp/rendered.yaml | head -80

@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: lab
+  labels: { app: gateway }
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: gateway }
+  template:
+    metadata:
+      labels: { app: gateway }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: "/api/v1/metrics"
+    spec:
+      # 与其它服务一致：数字 UID + 默认 seccomp，满足 runAsNonRoot 校验
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gateway
+          # 与其它后端共用同一镜像，command 指定网关入口
+          image: lab/node:latest
+          imagePullPolicy: IfNotPresent
+          command: ["node", "services/gateway/dist/main.js"]
+          ports: [{ containerPort: 3000, name: http }]
+          envFrom:
+            - configMapRef: { name: lab-config }
+          env:
+            - { name: MONGO_URI, valueFrom: { secretKeyRef: { name: lab-secret, key: MONGO_URI } } }
+            - { name: RABBITMQ_URL, valueFrom: { secretKeyRef: { name: lab-secret, key: RABBITMQ_URL } } }
+            - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: lab-secret, key: JWT_SECRET } } }
+            - { name: ADMIN_USERNAME, valueFrom: { secretKeyRef: { name: lab-secret, key: ADMIN_USERNAME } } }
+            - { name: ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: lab-secret, key: ADMIN_PASSWORD } } }
+            - { name: SERVICE_NAME, value: gateway }
+            - { name: GATEWAY_PORT, value: "3000" }
+          resources:
+            requests: { cpu: 150m, memory: 192Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /api/v1/readyz, port: http }
+            initialDelaySeconds: 8
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: lab
+spec:
+  selector: { app: gateway }
+  ports: [{ name: http, port: 3000, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gateway
+  namespace: lab
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 65 }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway
+  namespace: lab
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: gateway }

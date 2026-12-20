@@ -1,0 +1,31 @@
+{
+  "name": "lab-cloudnative",
+  "version": "1.0.0",
+  "private": true,
+  "description": "智慧实验室环境监测平台",
+  "packageManager": "pnpm@10.30.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:libs": "pnpm --filter @lab/shared build && pnpm --filter @lab/common build",
+    "build": "pnpm -r build",
+    "dev:gateway": "pnpm build:libs && pnpm --filter @lab/gateway dev",
+    "dev:device": "pnpm build:libs && pnpm --filter @lab/device-service dev",
+    "dev:alert": "pnpm build:libs && pnpm --filter @lab/alert-service dev",
+    "dev:analytics": "pnpm build:libs && pnpm --filter @lab/analytics-service dev",
+    "dev:web": "pnpm --filter @lab/web dev",
+    "dev:sim": "pnpm build:libs && pnpm --filter @lab/simulator dev",
+    "infra:up": "docker compose --env-file .env -f deploy/docker/docker-compose.yml up -d --wait mongo rabbitmq redis",
+    "infra:down": "docker compose --env-file .env -f deploy/docker/docker-compose.yml down",
+    "infra:logs": "docker compose --env-file .env -f deploy/docker/docker-compose.yml logs -f",
+    "env:init": "node scripts/setup-env.mjs",
+    "db:init": "node --env-file=.env scripts/init-db.mjs",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.2",
+    "mongoose": "^8.9.2"
+  }
+}

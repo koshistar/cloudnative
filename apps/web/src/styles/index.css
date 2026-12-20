@@ -1,0 +1,231 @@
+/* ===== 设计令牌：深色大屏风格 ===== */
+:root {
+  --bg-root: #0b1220;
+  --bg-panel: #111c2e;
+  --bg-panel-2: #16233a;
+  --bg-elevated: #1b2b45;
+  --border-soft: rgba(120, 160, 220, 0.16);
+  --border-strong: rgba(120, 160, 220, 0.32);
+  --text-main: #e6eefc;
+  --text-sub: #9fb2cc;
+  --text-dim: #6b8098;
+  --brand: #38bdf8;
+  --brand-deep: #0ea5e9;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --purple: #a78bfa;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --shadow-panel: 0 10px 30px rgba(3, 10, 22, 0.45);
+  --shadow-glow: 0 0 24px rgba(56, 189, 248, 0.25);
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+
+  /* Element Plus 暗色适配 */
+  --el-color-primary: #38bdf8;
+  --el-bg-color: #111c2e;
+  --el-bg-color-overlay: #16233a;
+  --el-text-color-primary: #e6eefc;
+  --el-text-color-regular: #c3d3e8;
+  --el-text-color-secondary: #9fb2cc;
+  --el-border-color: rgba(120, 160, 220, 0.24);
+  --el-border-color-light: rgba(120, 160, 220, 0.16);
+  --el-border-color-lighter: rgba(120, 160, 220, 0.12);
+  --el-fill-color-blank: #0f1a2b;
+  --el-fill-color-light: rgba(120, 160, 220, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg-root);
+  color: var(--text-main);
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+/* ===== 滚动条 ===== */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 160, 220, 0.28);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 160, 220, 0.45);
+}
+
+/* ===== 通用面板 ===== */
+.panel {
+  background: linear-gradient(160deg, rgba(22, 35, 58, 0.92), rgba(13, 22, 38, 0.92));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(6px);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-main);
+}
+
+.panel-title::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), transparent);
+}
+
+.text-sub {
+  color: var(--text-sub);
+}
+
+.text-dim {
+  color: var(--text-dim);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* ===== 页面容器（管理台） ===== */
+.page {
+  padding: 20px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100%;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.page-header h2 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.page-header .sub {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--text-sub);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ===== Element Plus 细节覆盖 ===== */
+.el-button {
+  font-weight: 500;
+}
+
+.el-card,
+.el-dialog {
+  border-radius: var(--radius) !important;
+}
+
+.el-dialog {
+  background: var(--bg-panel) !important;
+  border: 1px solid var(--border-soft);
+}
+
+.el-table {
+  --el-fill-color-lighter: var(--bg-panel-2);
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(120, 160, 220, 0.08);
+  --el-table-header-text-color: var(--text-sub);
+  --el-table-border-color: rgba(120, 160, 220, 0.12);
+  --el-table-row-hover-bg-color: rgba(56, 189, 248, 0.08);
+  background: transparent !important;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+}
+
+.el-table__inner-wrapper::before {
+  display: none;
+}
+
+.el-pagination {
+  --el-pagination-bg-color: transparent;
+  --el-pagination-button-bg-color: rgba(120, 160, 220, 0.08);
+  --el-pagination-text-color: var(--text-sub);
+  justify-content: flex-end;
+}
+
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  background-color: rgba(10, 18, 31, 0.72) !important;
+  box-shadow: 0 0 0 1px var(--border-soft) inset !important;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--brand) inset !important;
+}
+
+.el-tag {
+  border-radius: 999px;
+}
+
+/* 页面切换过渡 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}

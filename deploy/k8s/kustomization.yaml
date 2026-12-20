@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: lab
+resources:
+  - 00-namespace.yaml
+  - 01-config.yaml
+  - 10-infra.yaml
+  - 20-services.yaml
+  - 30-gateway.yaml
+  - 40-web-ingress.yaml
+  - 50-init-job.yaml   # 初始化 Job（建议 apply 后手动 delete，避免重复执行）
+# 不再使用 commonLabels：它已被 kustomize 弃用，且会给 StatefulSet/Job 的
+# selector 注入新标签、触发 "field is immutable" 报错。
+# 归属信息统一由 Namespace 的 app.kubernetes.io/part-of 标签承载。
+# 后端四服务共用 lab/node:latest（部署前用 scripts/k8s-load-images.sh 载入集群）；
+# web 为独立 Nginx 镜像。
+images:
+  - name: lab/node
+    newTag: latest
+  - name: lab/web
+    newTag: latest
